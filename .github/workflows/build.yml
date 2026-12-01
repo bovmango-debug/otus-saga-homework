@@ -2,7 +2,7 @@ name: Build and Push Docker Images
 
 on:
   push:
-    branches: [ "main", "saga-dev" ]
+    branches: [ "main", "saga-dev", "idempotency-dev" ]
 
 permissions:
   contents: read

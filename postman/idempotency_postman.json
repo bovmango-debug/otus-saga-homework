@@ -1,0 +1,162 @@
+{
+  "info": {
+    "name": "Shop Idempotency API Tests",
+    "schema": "https://getpostman.com"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://arch.homework",
+      "type": "string"
+    },
+    {
+      "key": "savedOrderId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Setup Initial Data",
+      "item": [
+        {
+          "name": "Set Balance (500)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/billing/deposit?user_id=idem_user&amount=500"
+          }
+        },
+        {
+          "name": "Set Stock (2)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/warehouse/stock?item_id=phone&quantity=2"
+          }
+        },
+        {
+          "name": "Set Slot (slot_ok)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/delivery/slots?slot_id=slot_ok&available=true"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Idempotency Checks",
+      "item": [
+        {
+          "name": "Request without Idempotency-Key (Expect 400)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": \"idem_user\", \"item_id\": \"phone\", \"quantity\": 1, \"amount\": 200, \"slot_id\": \"slot_ok\"}"
+            },
+            "url": "{{baseUrl}}/order/orders"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status is 400 without key\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "First Order Request (Key: key-12345)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"},
+              {"key": "Idempotency-Key", "value": "key-12345"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": \"idem_user\", \"item_id\": \"phone\", \"quantity\": 1, \"amount\": 200, \"slot_id\": \"slot_ok\"}"
+            },
+            "url": "{{baseUrl}}/order/orders"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Order created (200)\", () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.collectionVariables.set(\"savedOrderId\", json.order_id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Duplicate Order Request (Same Key: key-12345)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"},
+              {"key": "Idempotency-Key", "value": "key-12345"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"user_id\": \"idem_user\", \"item_id\": \"phone\", \"quantity\": 1, \"amount\": 200, \"slot_id\": \"slot_ok\"}"
+            },
+            "url": "{{baseUrl}}/order/orders"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Duplicate returns 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Same order_id returned\", () => {",
+                  "    pm.expect(pm.response.json().order_id).to.eql(pm.collectionVariables.get(\"savedOrderId\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Verify Balance Charged Once (300)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/billing/balance/idem_user"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Balance is 300 (charged once)\", () => pm.expect(pm.response.json().balance).to.eql(300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Verify Stock Reserved Once (1)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/warehouse/stock/phone"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Stock is 1 (reserved once)\", () => pm.expect(pm.response.json().quantity).to.eql(1));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
